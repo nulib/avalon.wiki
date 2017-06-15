@@ -8,4 +8,4 @@ bucket = Aws::S3::Bucket.new(name: BUCKETNAME )
 paths = bucket.objects.select { |o| o.key =~ %r{^pending/02/.+\.mp4$} }.collect { |o| "s3://#{o.bucket_name}/#{o.key}" }
 ```
 
-This gives you the path of everything in bucket/pending/02/...
+This gives you the path of everything in bucket/pending/02/ that is a mp4 and can be used for the split job, etc
