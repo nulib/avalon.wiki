@@ -1,0 +1,76 @@
+## Reasons for Throttling 
+
+**AWS Reasons**
+
+First AWS Elastic Transcoder allows you to post 2 jobs per 1 second, with support for burst periods of 100 requests per second.  If all of a large spreadsheet is queue at once that can exceed the burst allowance, assuming the burst allowance is even available.  If a spreadsheet that had come in right before had used up the burst allowance, even a small spreadsheet could exceed it.  So our default is to throttle at 2 jobs every second (except right now it's lower due to the Modeshape reason below)
+
+For more info on Elastic Transcoder limits, see: https://docs.aws.amazon.com/elastictranscoder/latest/developerguide/limits.html
+
+The second issue that right now Elastic Transcoder can handle 20 jobs at a time.  20 jobs represent a total of ~100 Fedora calls.  The posting of the newly made derivatives (currently 2 quality levels), updating the MasterFile and MediaObject these derivatives are attached to, and some other callbacks.  So we need to throttle the rate at which completed transcodes are fed back into Fedora in the form of derivative creation.
+
+**Modeshape and S3 Reasons**
+
+Hopefully this section goes away soon, but in short see [here](https://github.com/nulib/repodev_planning_and_docs/issues/117).  Long story short more than one write operation to S3 at a time is bad.
+
+So we're throttling at one write every 10 seconds.  
+
+## How Do We Throttle
+
+We throttle using [ActiveJob::TrafficControl](https://github.com/nickelser/activejob-traffic_control).  We've installed it using the method in the README:
+
+1. Adding it to our Gemfile and bundle installing.
+1. Updating `application.rb` to let `ActiveJob::TrafficControl` get its hooks into the queue
+1. Updating the jobs we want to throttle, for us the jobs are `IngestBatchEntry` and `ActiveEncodeJob::Update` 
+1. Adding environment variables to our EC2 instances
+1. Deploying the new code
+
+Our specific commit where we added the throttling is [here](https://github.com/nulib/avalon/commit/a448bbc1253f66e513681a9c31c8b883b1bef84c)
+
+The environment variables we have added are:
+```
+SETTINGS__BATCH_THROTTLING__INGEST_JOBS_THROTTLE_THRESHOLD = 1
+SETTINGS__BATCH_THROTTLING__INGEST_JOBS_SPACING = 10
+SETTINGS__BATCH_THROTTLING__UPDATE_JOBS_THROTTLE_THRESHOLD = 1 
+SETTINGS__BATCH_THROTTLING__UPDATE_JOBS_SPACING = 10
+```
+
+To set these on AWS you need to go into your console and then to Elastic Beanstalk and then (assuming you're following Avalon convention) add all four to both your `webapp` and your `worker` applications.  After those environments have updated you can deploy the code and those those variables picked up.
+
+For folks not on AWS, you can add the above to your `config/settings.yml` file in the form of:
+
+```
+batch_throttling:
+  ingest_jobs_throttle_threshold: 1
+  ingest_jobs_spacing: 10
+  update_jobs_throttle_threshold: 1
+  update_jobs_spacing: 10
+```
+
+### How Does it Throttle In the App?
+
+The above code allows X jobs to run in a Y second window.  So when the next job comes along (X+1) and you're still in Y window, that job will be reject.  TrafficControl will have that job wait 1x to 5x the Y second window and then try again.  So too conservative of throttling, or really massive batches with lots of jobs that have to be throttled, is going to result in numerous jobs hitting your queue, bouncing and trying again.
+
+For example if you let 1 job run every 10 seconds and you submit a batch of 3500 items:
+
+* In the first second one item will run
+* All others, 3499 jobs, will fail and wait 10 to 50 seconds before trying again
+* Over the next 50 seconds: 5 jobs will run, the other 3,444 will be rejected when they try and wait another 10 to 50 seconds
+* This vicious cycle will continue until all the jobs are processed or your queue blows up at you, hopefully the former
+
+### How Can You Tell If It Is Working?
+
+**If you haven't throttled enough for Fedora**
+
+```
+STATUS: 500 org.modeshape.jcr.value.binary.BinaryStoreException: org.modeshape.jcr.value.binary.BinaryStoreException: Unable to find binary value with key \"c65b23722510dbce87a62224dea16081544cb5a5\" within binary store at \"/var/cache/tomcat8/temp/modeshape
+...
+```
+
+Should go away.  If you're having issues with these you'll like see rows in the `BatchEntries` table ending up with `error: true, error_message: STATUS: 500 blurb above`.  You may also see it in the Fedora Tomcat logs if the job itself is running but later call backs are failing.
+
+**If you have't throttled enough for Elastic Transcode**
+
+The batch will run, but individual items will have transcode errors in the form of:
+
+![](https://imgur.com/a/gcFQi)
+
