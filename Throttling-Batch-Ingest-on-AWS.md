@@ -48,7 +48,7 @@ batch_throttling:
 
 ### How Does it Throttle In the App?
 
-The above code allows X jobs to run in a Y second window.  So when the next job comes along (X+1) and you're still in Y window, that job will be reject.  TrafficControl will have that job wait 1x to 5x the Y second window and then try again.  So too conservative of throttling, or really massive batches with lots of jobs that have to be throttled, is going to result in numerous jobs hitting your queue, bouncing and trying again.
+The above code allows X jobs to run in a Y second window.  So when the next job comes along (X+1) and you're still in Y window, that job will be rejected.  TrafficControl will have that job wait 1x to 5x the Y second window and then try again.  So too conservative of throttling, or really massive batches with lots of jobs that have to be throttled, is going to result in numerous jobs hitting your queue, bouncing and trying again.
 
 For example if you let 1 job run every 10 seconds and you submit a batch of 3500 items:
 
@@ -66,10 +66,12 @@ STATUS: 500 org.modeshape.jcr.value.binary.BinaryStoreException: org.modeshape.j
 ...
 ```
 
-Should go away.  If you're having issues with these you'll like see rows in the `BatchEntries` table ending up with `error: true, error_message: STATUS: 500 blurb above`.  You may also see it in the Fedora Tomcat logs if the job itself is running but later call backs are failing.
+If you're having issues with these you'll like see rows in the `BatchEntries` table ending up with `error: true, error_message: STATUS: 500 blurb above`.  You may also see it in the Fedora Tomcat logs if the job itself is running but later call backs are failing.  These errors mean you're writing out to Fedora too aggressively and need to scale back your writes further.  
 
 **If you have't throttled enough for Elastic Transcode**
 
 The batch will run, but individual items will have transcode errors in the form of:
 
 ![](https://imgur.com/yzRfdaw.png)
+
+You need to throttle your `IngestBatchEntry` to stay under the submission threshold for Elastic Transcoder.
