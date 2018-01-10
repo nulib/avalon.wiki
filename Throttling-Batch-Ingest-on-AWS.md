@@ -72,4 +72,4 @@ Should go away.  If you're having issues with these you'll like see rows in the 
 
 The batch will run, but individual items will have transcode errors in the form of:
 
-![](https://i.imgur.com/9ajLdJl.png)
+![](https://imgur.com/yzRfdaw.png)
