@@ -80,7 +80,7 @@ The batch will run, but individual items will have transcode errors in the form 
 
 You need to throttle your `IngestBatchEntry` to stay under the submission threshold for Elastic Transcoder.
 
-** Database Connection **
+**Database Connection**
 
 The last thing to note there is that whenever a job is throttled there is a cost in the form of writing out to your database, since the job needs to be saved and requeued.  If you have a large number of jobs that have to be throttled you may overload your database connection.  This will manifest itself in the form of:
 
