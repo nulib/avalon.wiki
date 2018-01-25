@@ -40,11 +40,15 @@ For folks not on AWS, you can add the above to your `config/settings.yml` file i
 
 ```
 batch_throttling:
-  ingest_jobs_throttle_threshold: 1
-  ingest_jobs_spacing: 10
-  update_jobs_throttle_threshold: 1
+  ingest_jobs_throttle_threshold: 2
+  ingest_jobs_spacing: 5
+  update_jobs_throttle_threshold: 3
   update_jobs_spacing: 10
 ```
+
+The `ingest_jobs` values control the initial creation of the MediaObject and MasterFiles, which is done when the batch is first run.  A thousand item batch will need to create 1000 MediaObjects and at least 1000 MasterFiles (more if MediaObjects in the batch have multiple parts).  This also controls the rate jobs are sent to the transcoder.  Decreasing the threshold limit or increasing the spacing will reduce the impact this part of the ingest has on Fedora.  Although note if you set these values such that creation time takes a fair amount of time, you'll begin overlapping with the `update job` since you'll still be creating MediaObject even as items finished transcoding and need to create derivatives.
+
+The `update_jobs` values impact how often derivatives are created after transcoding complete.  Each job here needs to create the derivative in Fedora and run callbacks against the parents of the derivatives as part of the creation and attachment process.  For users not using AWS Elastic Transcode or transcoding primarily long films or such, you may not need to do much throttling here due to the fact the long running transcodes will naturally space these jobs out.
 
 ### How Does it Throttle In the App?
 
@@ -75,3 +79,11 @@ The batch will run, but individual items will have transcode errors in the form 
 ![](https://imgur.com/yzRfdaw.png)
 
 You need to throttle your `IngestBatchEntry` to stay under the submission threshold for Elastic Transcoder.
+
+** Database Connection **
+
+The last thing to note there is that whenever a job is throttled there is a cost in the form of writing out to your database, since the job needs to be saved and requeued.  If you have a large number of jobs that have to be throttled you may overload your database connection.  This will manifest itself in the form of:
+
+```ActiveRecord::ConnectionTimeoutError (could not obtain a database connection within 5.000 seconds (waited 5.000 seconds)):```
+
+messages appearing in your logs.  If this is the case you can up your database pool size (non AWS users see: `config/database.yml`) or add more workers.  Note that AWS implements different values for max connections from an EC2 instance based on the type of instance (t2.small, t2.medium, etc).  So review AWS documentation for whatever instance type you are running to determine the max value for pool size.
