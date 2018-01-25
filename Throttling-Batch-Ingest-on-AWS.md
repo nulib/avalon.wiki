@@ -6,13 +6,13 @@ First AWS Elastic Transcoder allows you to post 2 jobs per 1 second, with suppor
 
 For more info on Elastic Transcoder limits, see: https://docs.aws.amazon.com/elastictranscoder/latest/developerguide/limits.html
 
-The second issue that right now Elastic Transcoder can handle 20 jobs at a time.  20 jobs represent a total of ~100 Fedora calls.  The posting of the newly made derivatives (currently 2 quality levels), updating the MasterFile and MediaObject these derivatives are attached to, and some other callbacks.  So we need to throttle the rate at which completed transcodes are fed back into Fedora in the form of derivative creation.
+The second issue that right now Elastic Transcoder can handle 20 jobs at a time.  20 jobs represent a total of ~100 Fedora calls.  The posting of the newly made derivatives (currently 2 quality levels), updating the MasterFile and MediaObject these derivatives are attached to, and some other callbacks.  So we need to throttle the rate at which completed transcodes are fed back into Fedora in the form of derivative creation.  The material you are transcoding also impacts the need to throttle.  Transcoding a thousand Red Hot Chili Peppers songs will result in transcodes finishing extremely close to one another and thousands of writes to Fedora in short order.  A thousand feature length films will space out the impact due to longer transcoding times.
 
 **Modeshape and S3 Reasons**
 
-Hopefully this section goes away soon, but in short see [here](https://github.com/nulib/repodev_planning_and_docs/issues/117).  Long story short more than one write operation to S3 at a time is bad.
+If you are running Fedora 4.7.4 or earlier, this is known bug in Modeshape that makes writing problematic on S3. See [here](https://github.com/nulib/repodev_planning_and_docs/issues/117) for more details.  Long story short more than one write operation to S3 at a time is bad and throws a 500 error.  Even with extensive throttling, one job every 10 seconds level, it is still difficult to totally eliminate simultaneous writes.
 
-So we're throttling at one write every 10 seconds.  
+NUL has deployed our own bespoke Fedora 4.7.4 that has the fixes needed compiled into it.  You can download the `.war` [here](https://northwestern.box.com/s/ojazdc2n988szrpz9ui682ianzpoc5y6).  Using this has significantly reduces the errors, although it should be noted you can still overload Fedora pretty easily given the power Elastic Transcoder.  
 
 ## How Do We Throttle
 
@@ -28,9 +28,9 @@ Our specific commit where we added the throttling is [here](https://github.com/n
 
 The environment variables we have added are:
 ```
-SETTINGS__BATCH_THROTTLING__INGEST_JOBS_THROTTLE_THRESHOLD = 1
-SETTINGS__BATCH_THROTTLING__INGEST_JOBS_SPACING = 10
-SETTINGS__BATCH_THROTTLING__UPDATE_JOBS_THROTTLE_THRESHOLD = 1 
+SETTINGS__BATCH_THROTTLING__INGEST_JOBS_THROTTLE_THRESHOLD = 2
+SETTINGS__BATCH_THROTTLING__INGEST_JOBS_SPACING = 5
+SETTINGS__BATCH_THROTTLING__UPDATE_JOBS_THROTTLE_THRESHOLD = 3 
 SETTINGS__BATCH_THROTTLING__UPDATE_JOBS_SPACING = 10
 ```
 
